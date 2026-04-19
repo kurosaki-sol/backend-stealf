@@ -33,6 +33,12 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
   EMAIL_FROM: z.string().optional(),
   SENTRY_DSN: z.string().url().optional(),
+
+  // ── Faucet (devnet) ───────────────────────────────────────────────
+  FAUCET_AUTHORITY_PRIVATE_KEY: z.string().min(1, 'FAUCET_AUTHORITY_PRIVATE_KEY is required'),
+  FAUCET_AMOUNT_LAMPORTS: z.coerce.number().int().positive().default(2_000_000_000),
+  FAUCET_COOLDOWN_HOURS: z.coerce.number().positive().default(10),
+  FAUCET_RPC_URL: z.string().url().optional(),
 });
 
 /**

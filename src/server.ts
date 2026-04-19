@@ -22,6 +22,7 @@ import  webhookHeliusRoutes  from './routes/webhookHeliusRoutes'
 import swapRoutes from './routes/swapRoutes';
 import yieldRoutes from './routes/yieldRoutes';
 import statsRoutes from './routes/stats.routes';
+import faucetRoutes from './routes/faucetRoutes';
 import { errorHandler } from './middleware/errorHandler';
 import { getHeliusWebhookManager } from './services/helius/webhookManager';
 import { getSocketService } from './services/socket/socketService';
@@ -60,6 +61,7 @@ app.use('/api/wallet', walletLimiter, walletRoutes);
 app.use('/api/swap', swapLimiter, swapRoutes);
 app.use('/api/yield', yieldLimiter, yieldRoutes);
 app.use('/api/stats', statsRoutes);
+app.use('/api/faucet', faucetRoutes);
 app.use('/api/helius', webhookHeliusRoutes);
 
 
