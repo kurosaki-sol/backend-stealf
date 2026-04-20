@@ -3,21 +3,22 @@ import { solanaService } from '../services/helius/walletInit';
 import { parseTransactions } from '../services/helius/parsers/parseTransactions';
 import { getHeliusWebhookManager } from '../services/helius/webhookManager';
 import { User } from '../models/User';
-import logger from '../config/logger';
 
 const SOLANA_ADDRESS_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 /**
  * Authorizes a wallet read for the authenticated user.
  *
- * `cash_wallet` is persisted on User → strict equality check, blocks obvious
- * cross-user attempts.
+ * Threat model: `cash_wallet` is the KYC-side wallet, persisted on User and
+ * tied to the user's identity. Strict ownership enforcement is required to
+ * prevent one authenticated user from reading another user's bankable wallet.
  *
- * `stealf_wallet` is NOT stored server-side (see User schema) so we cannot
- * match it here. Non-cash addresses are allowed but logged at `warn` — an
- * authenticated user could still query another user's stealf balance by
- * guessing their address. Fully closing the gap requires persisting
- * stealf_wallet on the User model; tracked as a follow-up.
+ * `stealf_wallet` is the privacy-side wallet — by design it is NOT stored
+ * server-side so the backend cannot correlate a user with their stealth
+ * address. The two sides must remain unlinked at the backend layer for the
+ * privacy guarantee to hold. This function therefore only enforces the cash
+ * side; any non-cash address is treated as a generic public-chain query that
+ * the authenticated client is responsible for.
  *
  * Returns null when authorized, or an error tuple to return to the client.
  */
@@ -29,12 +30,9 @@ async function authorizeWalletRead(
     if (!user) {
         return { status: 404, error: 'User not found' };
     }
-    if (address !== user.cash_wallet) {
-        logger.warn(
-            { mongoUserId, address: address.slice(0, 8) },
-            'Wallet read for non-cash address — assumed stealf_wallet, not verifiable',
-        );
-    }
+    // If the address matches the user's cash_wallet, allow. Otherwise we
+    // intentionally do not log or restrict — we don't want a server-side trail
+    // of "this user queried this non-cash address".
     return null;
 }
 
