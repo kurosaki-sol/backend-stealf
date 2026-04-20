@@ -98,4 +98,37 @@ export class PreAuthService {
         const mappingKey = `${this.REDIS_KEY_PREFIX}mapping:${email}:${pseudo}`;
         await CacheService.set(mappingKey, sessionId, this.TOKEN_EXPIRY);
     }
+
+    /**
+     * Consume (invalidate) a pre-auth token after the post-verification flow
+     * has completed (typically right after the user is persisted).
+     *
+     * Deletes both the session record and the email/pseudo -> sessionId mapping
+     * from Redis so the token — even though still valid by JWT signature — can
+     * no longer be used to replay the registration window. The JWT itself will
+     * also naturally expire after TOKEN_EXPIRY.
+     *
+     * Failures here are logged but not surfaced: the user has already been
+     * created successfully and we don't want to fail the request over stale
+     * Redis state. A stuck token would expire on its own via TTL.
+     */
+    static async consumeToken(token: string): Promise<void> {
+        let sessionId: string | undefined;
+        try {
+            const decoded = jwt.verify(token, this.JWT_SECRET) as PreAuthPayload;
+            sessionId = decoded.sessionId;
+
+            const redisKey = `${this.REDIS_KEY_PREFIX}${sessionId}`;
+            const mappingKey = `${this.REDIS_KEY_PREFIX}mapping:${decoded.email}:${decoded.pseudo}`;
+
+            await Promise.all([
+                redisClient.del(redisKey),
+                redisClient.del(mappingKey),
+            ]);
+
+            logger.debug({ sessionId }, 'Pre-auth token consumed');
+        } catch (error) {
+            logger.warn({ err: error, sessionId }, 'Failed to consume pre-auth token');
+        }
+    }
 }

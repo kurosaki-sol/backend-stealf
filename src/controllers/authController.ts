@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { createHash } from 'crypto';
 import { User } from '../models/User';
 import { InviteCode } from '../models/InviteCode';
 import { check, success, z } from 'zod';
@@ -11,6 +12,10 @@ import * as magicLinkService from '../services/auth/magicLinkService';
 import { PreAuthService } from '../services/auth/preAuthService';
 import { StatsService } from '../services/stats.service';
 import logger from '../config/logger';
+
+// Single generic message used for both "missing" and "invalid" invite-code paths
+// so attackers cannot enumerate which codes exist via error-message diff.
+const INVITE_CODE_GENERIC_ERROR = 'Invalid or missing invite code';
 
 export class UserController {
 
@@ -30,7 +35,7 @@ export class UserController {
                 if (elapsed < MIN_RESPONSE_TIME) {
                     await new Promise(resolve => setTimeout(resolve, MIN_RESPONSE_TIME - elapsed));
                 }
-                return res.status(200).json({ canProceed: false, unavailable: [], errors: [{ field: 'inviteCode', message: 'Invite code is required' }] });
+                return res.status(200).json({ canProceed: false, unavailable: [], errors: [{ field: 'inviteCode', message: INVITE_CODE_GENERIC_ERROR }] });
             }
 
             const codeExists = await InviteCode.findOne({ code: inviteCode });
@@ -39,7 +44,7 @@ export class UserController {
                 if (elapsed < MIN_RESPONSE_TIME) {
                     await new Promise(resolve => setTimeout(resolve, MIN_RESPONSE_TIME - elapsed));
                 }
-                return res.status(200).json({ canProceed: false, unavailable: [], errors: [{ field: 'inviteCode', message: 'Invalid invite code' }] });
+                return res.status(200).json({ canProceed: false, unavailable: [], errors: [{ field: 'inviteCode', message: INVITE_CODE_GENERIC_ERROR }] });
             }
 
             const [emailExists, pseudoExists] = await Promise.all([
@@ -155,12 +160,13 @@ export class UserController {
             }
 
             const preAuthToken = req.headers['x-preauth-token'] as string;
+            let verifiedPreAuthStatus: Awaited<ReturnType<typeof PreAuthService.verifyPreAuthToken>> = null;
             if (preAuthToken) {
-                const preAuthStatus = await PreAuthService.verifyPreAuthToken(preAuthToken);
-                if (!preAuthStatus || !preAuthStatus.verified) {
+                verifiedPreAuthStatus = await PreAuthService.verifyPreAuthToken(preAuthToken);
+                if (!verifiedPreAuthStatus || !verifiedPreAuthStatus.verified) {
                     return res.status(403).json({ error: 'Email verification required' });
                 }
-                if (preAuthStatus.email !== email || preAuthStatus.pseudo !== pseudo) {
+                if (verifiedPreAuthStatus.email !== email || verifiedPreAuthStatus.pseudo !== pseudo) {
                     return res.status(403).json({ error: 'Pre-auth token does not match registration data' });
                 }
             }
@@ -171,11 +177,16 @@ export class UserController {
             const user = await createUser(email, pseudo, cash_wallet, turnkey_subOrgId, stealf_wallet);
 
             // Delete invite code after successful account creation
+            if (verifiedPreAuthStatus?.inviteCode) {
+                await InviteCode.deleteOne({ code: verifiedPreAuthStatus.inviteCode });
+            }
+
+            // Consume the pre-auth token so it cannot be replayed within its TTL.
+            // Best-effort: failure here must not roll back a successful registration.
             if (preAuthToken) {
-                const preAuthStatus = await PreAuthService.verifyPreAuthToken(preAuthToken);
-                if (preAuthStatus?.inviteCode) {
-                    await InviteCode.deleteOne({ code: preAuthStatus.inviteCode });
-                }
+                PreAuthService.consumeToken(preAuthToken).catch((err) =>
+                    logger.warn({ err }, 'Failed to consume pre-auth token after registration'),
+                );
             }
 
             return res.status(201).json({
@@ -266,7 +277,14 @@ export class UserController {
 
             await User.findByIdAndDelete(userId);
 
-            logger.info({ userId, email: user.email }, 'Account deleted');
+            // Log only a short sha256 of the email for traceability — never the
+            // plaintext email — so deletion events don't leak PII into log
+            // aggregators (Sentry, log shippers, etc.).
+            const emailHash = createHash('sha256')
+                .update(user.email)
+                .digest('hex')
+                .slice(0, 12);
+            logger.info({ userId, emailHash }, 'Account deleted');
 
             return res.status(200).json({ success: true });
         } catch (error) {
