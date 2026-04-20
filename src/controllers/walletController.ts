@@ -42,7 +42,7 @@ export class WalletController {
             if (!SOLANA_ADDRESS_RE.test(address)) {
                 return res.status(400).json({ error: 'Invalid wallet address' });
             }
-            const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 10, 1), 50);
+            const limit = Math.min(Math.max(parseInt(req.query.limit as string, 10) || 10, 1), 50);
 
             // Fetch a larger pool then filter to keep `limit` valid transactions
             const rawTransactions = await solanaService.getTransactions(address, 200);
