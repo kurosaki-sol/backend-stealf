@@ -152,3 +152,13 @@ const rawTxSchema = z.object({
 }).passthrough();
 
 export const heliusWebhookPayloadSchema = z.array(rawTxSchema).or(rawTxSchema);
+
+/**
+ * Schema for faucet claim request (POST /api/faucet/claim)
+ * Frontend declares which wallet (cash | stealf) should receive the drop.
+ * Backend verifies the wallet belongs to the authenticated user.
+ */
+export const faucetClaimSchema = z.object({
+    wallet: z.string().regex(solanaAddressRegex, 'Invalid wallet address'),
+    walletType: z.enum(['cash', 'stealf']),
+});
