@@ -58,6 +58,29 @@ export class YieldController {
     try {
       const { userId, amount, wallet } = yieldWithdrawSchema.parse(req.body);
 
+      // Enforce userId ownership: the body userId (Turnkey subOrgId) must match
+      // the organizationId of the authenticated JWT. Without this check, any
+      // authenticated user could drain another user's yield balance by sending
+      // the victim's subOrgId.
+      const authOrgId = req.user?.organizationId;
+      if (!authOrgId || userId !== authOrgId) {
+        logger.warn(
+          {
+            authOrgId: authOrgId?.slice(0, 8),
+            bodyUserId: userId.slice(0, 8),
+            wallet: wallet.slice(0, 8),
+          },
+          "Yield withdraw with mismatched userId — rejected",
+        );
+        return res.status(403).json({ error: "userId does not match authenticated user" });
+      }
+
+      // Note on destination wallet: cash_wallet is persisted in User, but
+      // stealf_wallet is not stored server-side (see User model). We cannot
+      // fully validate the destination, so we trust the authenticated client
+      // for it — the ownership of the encrypted balance has already been
+      // enforced above via the userId check.
+
       const result = await withdraw(uuidToU128(userId), amount, wallet);
 
       logger.info(
