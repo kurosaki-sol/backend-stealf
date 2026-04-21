@@ -41,7 +41,7 @@ export async function initUserState(userIdHash: Buffer): Promise<string | null> 
 
   logger.info({ sig: sig.slice(0, 12) }, "initUserState TX sent");
 
-  await awaitFinalization(computationOffset);
+  await awaitFinalization(computationOffset, userIdHash);
 
   logger.info({ sig: sig.slice(0, 12) }, "User state initialized by MPC");
 

@@ -84,7 +84,7 @@ export async function withdraw(
 
   logger.info({ sig: sig.slice(0, 12) }, "processWithdrawal TX sent");
 
-  const finalizeSig = await awaitFinalization(computationOffset);
+  const finalizeSig = await awaitFinalization(computationOffset, userIdHash);
 
   logger.info(
     { sig: sig.slice(0, 12), finalizeSig: finalizeSig.slice(0, 12) },

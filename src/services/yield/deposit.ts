@@ -59,7 +59,7 @@ export async function processDeposit(
 
   logger.info({ sig: sig.slice(0, 12) }, "processDeposit TX sent");
 
-  const finalizeSig = await awaitFinalization(computationOffset);
+  const finalizeSig = await awaitFinalization(computationOffset, userIdHash);
 
   logger.info({ sig: sig.slice(0, 12), finalizeSig: finalizeSig.slice(0, 12) }, "Deposit finalized by MPC");
 

@@ -82,7 +82,7 @@ export async function queryBalanceByHash(userIdHash: Buffer): Promise<bigint> {
 
   logger.info({ sig: sig.slice(0, 12) }, "getBalance TX sent");
 
-  await awaitFinalization(computationOffset);
+  await awaitFinalization(computationOffset, userIdHash);
 
   logger.info({ sig: sig.slice(0, 12) }, "getBalance finalized by MPC");
 
