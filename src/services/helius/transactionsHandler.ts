@@ -6,6 +6,7 @@ import { getSocketService } from '../socket/socketService';
 import { SolPriceService } from '../pricing/solPrice';
 import { TokenMetadataService } from '../token/TokenMetadataService';
 import { WalletBalance } from './walletInit';
+import { claimSignature } from '../webhook/webhookDedup';
 import baseLogger from '../../config/logger';
 
 const txLogger = baseLogger.child({ module: 'TransactionHandler' });
@@ -17,11 +18,12 @@ interface WalletDeltas {
     };
 }
 
-const MAX_DEDUP_SIZE = 10_000;
+// Dedup namespace for Helius wallet-webhook signatures (see
+// services/webhook/webhookDedup.ts). Separate from the vault-webhook
+// namespace.
+const DEDUP_NAMESPACE = 'helius';
 
 export class TransactionHandler {
-    private static processedTransactions = new Set<string>();
-
     static async handleTransaction(payload: any) {
         try {
             const transactions = Array.isArray(payload) ? payload : [payload];
@@ -37,18 +39,11 @@ export class TransactionHandler {
                     continue;
                 }
 
-                if (this.processedTransactions.has(signature)) {
+                // Redis-backed dedup: survives restart, works across instances,
+                // fails closed on Redis error.
+                if (!(await claimSignature(DEDUP_NAMESPACE, signature))) {
                     txLogger.debug({ signature: signature.slice(0, 12) }, 'Skipping: already processed');
                     continue;
-                }
-                this.processedTransactions.add(signature);
-
-                // Evict oldest entries when set gets too large
-                if (this.processedTransactions.size > MAX_DEDUP_SIZE) {
-                    const it = this.processedTransactions.values();
-                    for (let i = 0; i < MAX_DEDUP_SIZE / 2; i++) {
-                        this.processedTransactions.delete(it.next().value!);
-                    }
                 }
 
                 const preBalances: number[] = meta.preBalances || [];

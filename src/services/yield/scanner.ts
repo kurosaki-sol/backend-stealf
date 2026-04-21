@@ -4,26 +4,15 @@ import { initUserState } from "./initUserState";
 import { processDeposit } from "./deposit";
 import { queryAndEmitBalance } from "./balance";
 import { stakeToJito } from "./staking";
+import { claimSignature } from "../webhook/webhookDedup";
 import baseLogger from "../../config/logger";
 
 const log = baseLogger.child({ module: "VaultScanner" });
 
-// --- Dedup ---
-
-const MAX_DEDUP = 5_000;
-const processed = new Set<string>();
-
-function dedup(signature: string): boolean {
-  if (processed.has(signature)) return false;
-  processed.add(signature);
-  if (processed.size > MAX_DEDUP) {
-    const it = processed.values();
-    for (let i = 0; i < MAX_DEDUP / 2; i++) {
-      processed.delete(it.next().value!);
-    }
-  }
-  return true;
-}
+// Dedup namespace for vault-webhook signatures (see services/webhook/webhookDedup.ts).
+// Separate from the wallet-webhook namespace so signatures collisions across
+// streams never cause false positives.
+const DEDUP_NAMESPACE = "vault";
 
 // --- Memo parsing ---
 
@@ -108,7 +97,10 @@ export async function handleVaultTransaction(payload: any): Promise<void> {
   for (const tx of transactions) {
     const signature: string | undefined = tx?.signature;
     if (!signature) continue;
-    if (!dedup(signature)) continue;
+    // Redis-backed dedup: survives restart, works across instances, fails
+    // closed on Redis error (safer to drop a webhook than to double-process
+    // a deposit into MPC-encrypted state).
+    if (!(await claimSignature(DEDUP_NAMESPACE, signature))) continue;
 
     const nativeTransfers: any[] = tx.nativeTransfers || [];
     const deposit = nativeTransfers.find(
